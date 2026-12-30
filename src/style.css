@@ -665,3 +665,175 @@ button, select, input {
 .showCompleteHighlights{display:grid;gap:10px;margin:12px 0}
 .showCompleteHighlights strong{display:block;margin-top:4px;font-size:18px}
 .showCompleteActions{position:static;backdrop-filter:none;background:transparent;border:0;padding:0;margin:14px 0 8px}
+
+/* Build 22B — neutral booking-office palette shared by all universes. */
+:root {
+  color-scheme: dark;
+  --bg:#101318; --panel:#1b2027; --gold:#d2b47b; --gold2:#e3c58b;
+  --cream:#eef0f3; --blue:#83a3bd; --line:#343e49; --muted:#a9b3be;
+  --surface:#222932; --green:#83c9a6; --green-bg:#20382e;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  font-size:15px;
+}
+body { background:var(--bg); color:var(--cream); line-height:1.5; }
+body:before, .app .hero:before, .app .hero:after { display:none; }
+.app.theme-wwf1985_90,.app.theme-crockett1986,.app.theme-combined {
+  --gold:#d2b47b; --gold2:#e3c58b; --blue:#83a3bd; --line:#343e49; --muted:#a9b3be; --cream:#eef0f3;
+}
+.app { max-width:1320px; padding:24px; }
+.app .hero,.app.theme-wwf1985_90 .hero,.app.theme-crockett1986 .hero {
+  border:1px solid var(--line); border-radius:16px; background:var(--panel);
+  box-shadow:none; min-height:0; padding:22px;
+}
+.app .hero .brandline,.app .hero .title,.app .hero .subtitle {
+  color:var(--cream); text-shadow:none; letter-spacing:0;
+}
+.app .hero .brandline { font-size:14px; font-weight:650; color:var(--gold); display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-right:155px; }
+.app .hero .title { font-size:clamp(24px,3vw,35px); line-height:1.18; font-weight:700; margin:7px 0 4px; }
+.app .hero .subtitle { font-size:14px; font-weight:500; color:var(--muted); }
+.buildMarker { color:var(--muted); font-size:12px; border:1px solid var(--line); border-radius:6px; padding:2px 7px; font-weight:600; }
+.app .heroNavBar { position:static; display:flex; gap:8px; margin:18px 0 0; padding-top:14px; border-top:1px solid var(--line); }
+.app .heroNavBar .tab { min-width:0; font-size:14px; border-radius:8px; padding:10px 14px; }
+.app .universeReturn { right:18px; left:auto; top:18px; font-size:13px; min-height:38px; }
+.app .card,.app .wcard,.app .teamBox,.app .tagSetup,.app .log,.app .miniLog,
+.app.theme-wwf1985_90 .card,.app.theme-crockett1986 .card {
+  color:var(--cream); background:var(--panel); border:1px solid var(--line); box-shadow:none; border-radius:12px;
+}
+.app h2,.app h3,.app .roster-count,.app .big,.app .entry strong,.app .pill,
+.app.theme-crockett1986 h2,.app.theme-crockett1986 h3,.app.theme-crockett1986 .roster-count,
+.app.theme-crockett1986 .entry strong,.app.theme-crockett1986 .big,.app.theme-crockett1986 .pill {
+  text-shadow:none; color:var(--gold2);
+}
+.app h2 { font-size:22px; font-weight:700; }
+.app h3 { font-size:18px; font-weight:650; }
+.app label { color:var(--muted); text-transform:none; font-weight:600; letter-spacing:0; font-size:13px; }
+.app select,.app input,.app .staticField,.app.theme-wwf1985_90 select,.app.theme-wwf1985_90 input,.app.theme-crockett1986 select,.app.theme-crockett1986 input {
+  background:#14191f; border:1px solid #46515e; color:var(--cream); border-radius:8px; min-height:42px; font-size:14px;
+}
+.app button,.app.theme-wwf1985_90 button:not(.secondary),.app.theme-crockett1986 button:not(.secondary),
+.app.theme-wwf1985_90 .tab.active,.app.theme-crockett1986 .tab.active,.app .tab.active {
+  background:var(--gold); color:#171b20; box-shadow:none; border:1px solid transparent; font-size:14px; font-weight:650; border-radius:8px; min-height:44px;
+}
+.app button.secondary,.app .tab:not(.active),.app .saveActions .importLabel {
+  color:var(--cream); background:var(--surface); border:1px solid #46515e; box-shadow:none;
+}
+.app button:hover:not(:disabled),.app .tab:hover:not(:disabled) { filter:brightness(1.13); }
+.app button:disabled,.app button.secondary:disabled,.app.theme-wwf1985_90 button:disabled,.app.theme-crockett1986 button:disabled {
+  opacity:0.45; color:#aeb6bf; border-color:#414b55; background:#262c32; cursor:not-allowed; filter:none; box-shadow:none;
+}
+.app button:focus-visible,.app input:focus-visible,.app select:focus-visible,.app summary:focus-visible {
+  outline:2px solid #a3c7e5; outline-offset:2px;
+}
+.app .saveActions .danger,.app .dangerLite { background:#30272b; color:#f1b9b7; border:1px solid #69484a; }
+.app .universeCard { background:var(--panel); color:var(--cream); border:1px solid var(--line); text-align:left; min-height:156px; }
+.app .universeCard span { color:var(--gold2); font-size:22px; }
+.app .universeCard strong { color:var(--blue); }
+.app .universeCard.disabled { opacity:.55; }
+.app .stat,.app .scoreboard .stat,.app .eventTypeChip,.app .territory-note,.app .pill {
+  background:var(--surface); border-color:var(--line);
+}
+.app .bar { background:#11161b; border-color:var(--line); }
+.app .bar span,.app.theme-wwf1985_90 .bar span,.app.theme-crockett1986 .bar span { background:#7f9cba; }
+.app .wcard.legal { outline:1px solid var(--gold); box-shadow:none; }
+.app .entry { border-color:var(--line); }
+.app .entry.raffle { background:#202a35; }
+.app .entry.pin { background:#302b30; }
+.app .entry.result { background:#20382e; font-size:17px; }
+.app .entry em,.app .goat { color:#a1c8e5; }
+.app .notableEvents,.app .notableEvent { background:var(--surface); border-color:var(--line); }
+.app .bookingSheetPage { max-width:1100px; background:transparent; border:0; padding:0; }
+.app .bookingHero,.app .showCompletePanel,.app .showSetupPanel,.app .bookingMatchCard,
+.app .currentCardSummary,.app .advisorPanel,.app .savedResultCard,.app .bookingToolbar {
+  background:var(--panel); border:1px solid var(--line); box-shadow:none; border-radius:12px;
+}
+.app .bookingHero { padding:18px; margin-bottom:14px; }
+.app .bookingHero h2 { color:var(--cream); font-size:25px; margin:5px 0; }
+.app .eyebrow,.app .bookingMeta,.app .bookingHeroCount span,.app .showCompleteStats span,.app .showCompleteHighlights label {
+  text-transform:none; letter-spacing:0; font-weight:500; color:var(--muted);
+}
+.app .bookingHeroMeta { color:var(--muted); }
+.app .bookingHeroCount { background:var(--surface); border:1px solid var(--line); }
+.app .bookingHeroCount strong { font-size:26px; color:var(--gold2); }
+.app .showSetupPanel summary,.app .bookingAdvisorCollapsed summary { font-size:15px; font-weight:650; }
+.app .bookingToolbar { position:sticky; top:0; padding:12px; background:#1b2027f5; gap:8px; z-index:5; }
+.app .bookingToolbar button { flex:0 1 auto; }
+.app .currentCardSummary { padding:16px; }
+.app .currentCardSummary h3 { display:flex; gap:12px; justify-content:space-between; align-items:center; color:var(--cream); }
+.app .currentCardSummary h3 .tiny { font-weight:500; }
+.app button.cardSummaryRow {
+  background:var(--surface); border-color:var(--line); min-height:64px; padding:10px 13px; margin:7px 0;
+  display:grid; grid-template-columns:minmax(115px,150px) minmax(0,1fr) auto; gap:14px; text-align:left; align-items:center;
+}
+.app .cardSummaryRow span { opacity:1; }
+.app .cardSummaryRole { color:var(--muted); font-size:12px; font-weight:550; }
+.app .cardSummaryName { min-width:0; font-size:15px; color:var(--cream); overflow-wrap:anywhere; }
+.app .cardSummaryName small { margin-top:4px; display:block; color:var(--muted); font-size:12px; font-weight:500; }
+.app .matchState {
+  display:inline-flex; align-items:center; justify-content:center; color:#b7d0e4; background:#243544;
+  border:1px solid #405568; border-radius:99px; padding:3px 9px; font-size:11px; font-weight:650; white-space:nowrap;
+}
+.app .matchState.done,.app .showCompleteKicker { color:var(--green); background:var(--green-bg); border-color:#426b55; }
+.app .matchState.pending { color:#e0c38c; background:#382f21; border-color:#6a5838; }
+.app .bookingMatchDetails>summary.bookingCardHeader { grid-template-columns:20px minmax(0,1fr) auto; gap:12px; padding:13px; }
+.app .bookingHeaderCenter { text-align:left; }
+.app .bookingRole { font-size:16px; font-weight:650; overflow-wrap:anywhere; }
+.app .bookingCardTools { align-items:center; gap:6px; }
+.app .bookingCardTools .smallBtn { min-height:42px; min-width:42px; padding:6px 9px; }
+.app .bookingMatchCard.draftMatchCard { border-color:#867048; }
+.app .bookingVersus,.app .bookingMatchEditor,.app .conditionalHelp { background:var(--surface); border-color:var(--line); color:var(--cream); }
+.app .bookingMatchEditor { background:transparent; }
+.app .bookingVersus strong { font-size:16px; }
+.app .bookingVersus .unbooked { color:var(--muted); font-weight:500; font-style:normal; opacity:1; text-transform:none; letter-spacing:0; }
+.app .bookingVersus span { letter-spacing:0; }
+.app .confirmMatchRow,.app .matchLogToolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:12px 0; }
+.app .wrestlerSearch { margin:0 0 6px; min-height:40px; }
+.app .wrestlerSearch::placeholder { color:#98a5b2; }
+.app [hidden] { display:none !important; }
+.app .suggestionRow,.app .scheduleHelper { background:var(--surface); border-color:var(--line); }
+.app .suggestionRow span,.app .scheduleHelper span,.app .scheduleHelper em { color:var(--muted); }
+.app .showCompletePanel { padding:22px; margin-top:0; }
+.app .showCompleteKicker { display:inline-flex; border:1px solid #426b55; border-radius:99px; font-size:12px; font-weight:650; text-transform:none; letter-spacing:0; padding:4px 10px; }
+.app .showCompletePanel h2 { color:var(--cream); font-size:28px; margin-top:12px; }
+.app .showCompleteStats div,.app .showCompleteHighlights div { background:var(--surface); border:1px solid var(--line); padding:14px; border-radius:10px; }
+.app .showCompleteStats strong { color:var(--gold2); font-size:28px; }
+.app .showCompleteActions { display:flex; flex-wrap:wrap; gap:10px; }
+.app .savedResultCard { grid-template-columns:34px minmax(0,1fr); gap:12px; padding:14px; }
+.app .savedResultCard.legacyResult { display:block; }
+.app .savedResultNumber { background:#273947; border:1px solid #405568; color:#c3d9e9; border-radius:8px; }
+.app .savedResultBody>span { color:var(--muted); }
+.app .resultDetails { margin-top:6px; }
+.app .resultDetails summary { cursor:pointer; color:#a4c9e4; font-size:13px; padding:6px 0; }
+.app .resultLogText { white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.6; color:var(--cream); }
+@media(max-width:760px){
+ .app { padding:12px; }
+ .app .hero,.app .showCompletePanel { padding:16px; }
+ .app .hero .brandline { padding-right:0; }
+ .app .universeReturn { position:static; float:none; margin-bottom:12px; }
+ .app .heroNavBar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .app .heroNavBar .tab { width:100%; }
+ .app .bookingMatchDetails>summary.bookingCardHeader { grid-template-columns:20px minmax(0,1fr); }
+ .app .bookingCardTools { grid-column:1/-1; justify-self:start; width:auto; }
+ .app button.cardSummaryRow { grid-template-columns:minmax(0,1fr) auto; gap:6px 10px; }
+ .app .cardSummaryRole { grid-column:1/-1; }
+ .app .bookingEditorGrid,.app .formrow,.app .cardTeamsGrid { grid-template-columns:1fr; }
+ .app .bookingToolbar { position:static; }
+ .app .bookingToolbar button { flex:1 1 130px; }
+ .app .bookingVersus { gap:8px; }
+ .app .bookingVersus strong { font-size:14px; }
+}
+
+/* Build 22B.1 — consistent searchable roster picker on Mac and touch screens. */
+.app .wrestlerPicker { position:relative; min-width:0; }
+.app .wrestlerPickerInput { width:100%; margin:0; padding-right:32px; }
+.app .wrestlerPickerInput::placeholder { color:#98a5b2; }
+.app .wrestlerPickerArrow { position:absolute; top:0; right:12px; height:42px; display:flex; align-items:center; color:var(--muted); font-size:16px; pointer-events:none; }
+.app .wrestlerPickerOptions { position:relative; margin-top:5px; padding:4px; border:1px solid #46515e; border-radius:8px; background:#14191f; max-height:min(260px,40vh); overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; }
+.app .wrestlerPickerOption { display:flex; flex-direction:column; justify-content:center; gap:3px; min-height:44px; padding:8px 10px; border-radius:5px; color:var(--cream); cursor:pointer; overflow-wrap:anywhere; }
+.app .wrestlerPickerOption.active,.app .wrestlerPickerOption:hover { background:#2c4052; }
+.app .wrestlerPickerOption[aria-selected="true"] { color:var(--gold2); }
+.app .wrestlerPickerName { font-size:14px; font-weight:600; }
+.app .wrestlerPickerOption small,.app .wrestlerPickerEmpty { color:var(--muted); font-size:12px; }
+.app .wrestlerPickerEmpty { padding:12px; }
+.app .showCompleteHighlights strong + strong { margin-top:8px; }
+.app .notableEvents li span { min-width:0; color:var(--gold2); }
+.app .notableEvents li { color:var(--cream); }
