@@ -1,13 +1,15 @@
 
 import './style.css';
-import type { TerritoryId, MatchType, MatchRule, SimMode, MoveLetter, PinMode, Move, Wrestler, Log, NotableEvent, SideState, TeamState, Match, CardMatch, EventType, EventCard, RosterRelations, Feud, MatchHistoryEntry, StoredPoints, TagTeamTemplate, Manager } from './types';
+import type { TerritoryId, MatchType, MatchRule, SimMode, MoveLetter, PinMode, Move, Wrestler, Log, NotableEvent, SideState, TeamState, Match, CardMatch, EventType, EventCard, CompletedShow, RosterRelations, Feud, MatchHistoryEntry, StoredPoints, TagTeamTemplate, Manager } from './types';
 import { venueCatalog, territories, pinCharts, allWrestlers, officialTagTeams, managers } from './data';
 import { loadJson, d, pct, cap, stars, moveLimitFromMinutes, fmtTime } from './utils';
 import { qprValue, alignment, matchupKey, isHouseOrRegularTvEvent, isMajorEvent, isMainEventerByRank, isPrelimWrestler } from './features/bookingLogic';
 import { cardTeamSize, isCardTeamType, isCardBattleType, validateUniqueCardParticipants, cardTypeName } from './features/cardBuilder';
 import { createDefaultEventCard, venueOptionsForTerritory } from './features/federation';
 
-const BUILD_LABEL='Build 22B.1';
+import { isCompletedCard, newShowId, ensureShowId, snapshotCompletedShow, showsForTerritory, ratingSummary, validShowDate, suggestedNextShowDate, parseCompletedShows } from './features/showHistory';
+
+const BUILD_LABEL='Build 22C.4';
 let pickerEvents:AbortController|undefined;
 const REL_KEY='scRosterRelations_v20';
 const HISTORY_KEY='scMatchHistory_v32';
@@ -186,35 +188,71 @@ function escapeHtml(text:string){
  return String(text || '').replace(/[&<>"]/g, ch=>({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[ch] || ch));
 }
 
-function renderSavedResults(){
- const legacy=[...eventCard.history].reverse();
- const rows=eventCard.matches.filter(m=>m.result).map(m=>{
-  const label=displayMatchLabel(m,m.id-1);
+function cardResultRows(card:EventCard, frozen=false){
+ const legacy=[...card.history].reverse();
+ const rows=card.matches.filter(m=>m.result).map(m=>{
+  const label=frozen?(m.label||`Match ${m.id}`):displayMatchLabel(m,m.id-1);
   const idx=legacy.findIndex(h=>String(h).startsWith(m.label+':') || String(h).startsWith(label+':') || (isCardBattleType(m.type) && m.winnerId && String(h).startsWith(wrestlerName(m.winnerId)+' wins ')));
   const old=idx>=0?legacy.splice(idx,1)[0]:'';
   const text=m.resultLog ? formatSavedNotables(m.resultLog) : readableLog(old) || m.result || '';
-  const detail=escapeHtml(text);
   const headline=(m.resultLog||'').split('\n')[0].replace(/^(QUICK MATCH RESULT|QUICK TAG RESULT|FULL MATCH RESULT|RESULT):?\s*/i,'').trim();
   const summary=headline||m.result||'Result recorded';
-  return `<article class="savedResultCard"><div class="savedResultNumber">${m.id}</div><div class="savedResultBody"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(summary)}${typeof m.rating==='number'?` · ${m.rating.toFixed(2)}★`:''}</span><details class="resultDetails"><summary>Match details</summary><p class="resultLogText">${detail}</p>${m.resultLog?`<button class="secondary" data-copycardlog="${m.id}">Copy Match Log</button>`:''}</details></div></article>`;
+  return {m,label,text,summary};
  });
- const extra=legacy.map(h=>`<article class="savedResultCard legacyResult"><div class="savedResultBody"><p class="resultLogText">${escapeHtml(readableLog(h))}</p></div></article>`);
+ return {rows,legacy};
+}
+function renderSavedResults(card:EventCard=eventCard, frozen=false){
+ const data=cardResultRows(card,frozen);
+ const rows=data.rows.map(({m,label,text,summary})=>`<article class="savedResultCard"><div class="savedResultNumber">${m.id}</div><div class="savedResultBody"><strong>${escapeHtml(label)}</strong><span>${escapeHtml(summary)}${typeof m.rating==='number'?` · ${m.rating.toFixed(2)}★`:''}</span><details class="resultDetails"><summary>Match details</summary><p class="resultLogText">${escapeHtml(text)}</p>${text?`<button class="secondary" data-copycardlog="${m.id}">Copy Match Log</button>`:''}</details></div></article>`);
+ const extra=data.legacy.map(h=>`<article class="savedResultCard legacyResult"><div class="savedResultBody"><p class="resultLogText">${escapeHtml(readableLog(h))}</p></div></article>`);
  return rows.length||extra.length?`<div class="savedResultCards">${rows.join('')}${extra.length?`<details class="resultDetails"><summary>Other saved results (${extra.length})</summary>${extra.join('')}</details>`:''}</div>`:'<div class="tiny">No results yet.</div>';
 }
 
-function isShowComplete(){
- return eventCard.matches.length>0 && eventCard.matches.every(m=>!!m.result);
-}
+function isShowComplete(){ return isCompletedCard(eventCard); }
 
+function renderShowOverview(card:EventCard, archived=false){
+ const universeName=territories.find(x=>x.id===card.territory)?.name || card.territory;
+ const ratings=ratingSummary(card);
+ const motnLabel=ratings.best.length>1?'Match of the Night (tie)':'Match of the Night';
+ const motnDetails=ratings.best.length?ratings.best.map(m=>`<strong>${escapeHtml(archived?(m.label||`Match ${m.id}`):displayMatchLabel(m,card.matches.indexOf(m)))} · ${ratings.bestRating.toFixed(2)}★</strong>`).join(''):'<strong>Not rated</strong>';
+ return `<div class="showCompleteKicker">✓ ${archived?'Archived Show':'Show Complete'}</div><h2>${escapeHtml(card.name || 'Untitled Card')}</h2><div class="showCompleteMeta">${escapeHtml(universeName)} · ${escapeHtml(card.eventType)} · ${escapeHtml(card.venue || 'Venue TBD')} · ${escapeHtml(card.date || 'Date TBD')}</div><div class="showCompleteStats"><div><strong>${card.matches.length}/${card.matches.length}</strong><span>Matches completed</span></div><div><strong>${ratings.average}</strong><span>Average Rating</span></div></div><div class="showCompleteHighlights"><div><label>${motnLabel}</label>${motnDetails}</div></div>`;
+}
 function renderShowCompletePanel(){
- const universeName=territories.find(x=>x.id===currentTerritory)?.name || currentTerritory;
- const rated=eventCard.matches.map((m,i)=>({m,i,r:typeof m.rating==='number'?m.rating:NaN})).filter(x=>Number.isFinite(x.r));
- const avg=rated.length ? (rated.reduce((sum,x)=>sum+x.r,0)/rated.length).toFixed(2) : '—';
- const best=rated.length ? Math.max(...rated.map(x=>x.r)) : NaN;
- const motn=rated.filter(x=>x.r===best);
- const motnLabel=motn.length>1?'Match of the Night (tie)':'Match of the Night';
- const motnDetails=motn.length?motn.map(x=>`<strong>${escapeHtml(displayMatchLabel(x.m,x.i))} · ${x.r.toFixed(2)}★</strong>`).join(''):'<strong>Not rated</strong>';
- return `<section class="showCompletePanel"><div class="showCompleteKicker">✓ Show Complete</div><h2>${escapeHtml(eventCard.name || 'Untitled Card')}</h2><div class="showCompleteMeta">${escapeHtml(universeName)} · ${escapeHtml(eventCard.eventType)} · ${escapeHtml(eventCard.venue || 'Venue TBD')} · ${escapeHtml(eventCard.date || 'Date TBD')}</div><div class="showCompleteStats"><div><strong>${eventCard.matches.length}/${eventCard.matches.length}</strong><span>Matches completed</span></div><div><strong>${avg}</strong><span>Average Rating</span></div></div><div class="showCompleteHighlights"><div><label>${motnLabel}</label>${motnDetails}</div></div><div class="cardBuilderActions showCompleteActions"><button id="startNextShow">Start Next Show</button><button id="returnFederation" class="secondary backToFederation">← Return to Federation</button></div></section>`;
+ const archived=isCardArchived(eventCard);
+ const nextDate=suggestedNextShowDate(eventCard.date);
+ const minDate=validShowDate(eventCard.date)?` min="${eventCard.date}"`:'';
+ return `<section class="showCompletePanel">${renderShowOverview(eventCard)}<div class="archiveStatus ${archived?'':'archiveWarning'}">${archived?'✓ Saved in Completed Shows':'Archive not saved. Export a backup or free up storage, then retry before starting the next show.'}</div><div class="nextShowDateRow"><div><label for="nextShowDate">Next show date</label><input id="nextShowDate" type="date" value="${escapeHtml(nextDate)}"${minDate}></div><span class="tiny">Suggested one week later. Change the date to suit your schedule.</span></div><div class="cardBuilderActions showCompleteActions"><button id="startNextShow">Start Next Show</button>${archived?'':'<button id="retryShowArchive" class="secondary">Retry Archive</button>'}<button id="viewCompletedShows" class="secondary">Completed Shows</button><button id="returnFederation" class="secondary backToFederation">← Return to Federation</button></div></section>`;
+}
+function renderCompletedShows(){
+ const shows=showsForTerritory(completedShows,currentTerritory);
+ const selected=shows.find(show=>show.id===selectedArchiveId);
+ if(selected){
+  return `<div class="card bookingSheetPage archivePage"><div class="bookingPageTop"><button id="backToShowHistory" class="secondary">← Completed Shows</button></div><section class="showCompletePanel">${renderShowOverview(selected.card,true)}<div class="cardBuilderActions showCompleteActions"><button id="copyArchivedShow" class="secondary">Copy Show Results</button><button id="backToCurrentCard" class="secondary">Return to Current Card</button></div></section><h3>Show Results</h3>${renderSavedResults(selected.card,true)}</div>`;
+ }
+ const rows=shows.map(show=>{
+  const c=show.card, rating=ratingSummary(c).average;
+  return `<button class="secondary archiveShowRow" data-openshow="${escapeHtml(show.id)}"><span class="archiveShowDate">${escapeHtml(c.date||'Date TBD')}</span><span class="archiveShowName"><strong>${escapeHtml(c.name||'Untitled Card')}</strong><small>${escapeHtml(c.eventType)} · ${escapeHtml(c.venue||'Venue TBD')}</small></span><span class="archiveShowStats"><strong>${c.matches.length} ${c.matches.length===1?'match':'matches'}</strong><small>${rating==='—'?'Not rated':rating+'★ avg'}</small></span><span class="archiveShowArrow" aria-hidden="true">›</span></button>`;
+ }).join('');
+ return `<div class="card bookingSheetPage archivePage"><section class="bookingHero"><div><span class="eyebrow">${escapeHtml(territories.find(t=>t.id===currentTerritory)?.name||currentTerritory)}</span><h2>Completed Shows</h2><div class="bookingHeroMeta">View results and match logs from previous cards.</div></div><div class="bookingHeroCount"><strong>${shows.length}</strong><span>shows</span></div></section>${archiveLoadFailed?'<div class="archiveStatus archiveWarning">The archive could not be read. Export or restore a backup before continuing.</div>':''}<div class="archiveToolbar"><button id="backToCurrentCard" class="secondary">← Current Card</button>${shows.length?'<input id="searchCompletedShows" type="search" placeholder="Search shows, dates or venues…" aria-label="Search completed shows">':''}</div><div class="archiveShowList">${rows||'<div class="archiveEmpty">No completed shows yet. Finish a booked card and it will appear here automatically.</div>'}<div id="noMatchingShows" class="archiveEmpty" hidden>No matching shows.</div></div></div>`;
+}
+function openCompletedShows(id?:string){
+ selectedArchiveId=id||null;
+ currentView='completedShows';
+ localStorage.setItem('scCurrentView',currentView);
+ render();
+}
+function returnToCurrentCard(){
+ selectedArchiveId=null;
+ currentView='cardBuilder';
+ localStorage.setItem('scCurrentView',currentView);
+ render();
+}
+function archivedShowText(show:CompletedShow){
+ const c=show.card;
+ const header=`${c.name} — ${c.date} • ${c.eventType} • ${c.venue}\n${c.matches.length} matches · Average rating: ${ratingSummary(c).average}`;
+ const data=cardResultRows(c,true);
+ const entries=data.rows.map(({m,label,text})=>`${m.id}. ${label}\n${text}`);
+ return [header,...entries,...data.legacy.map(readableLog)].join('\n\n');
 }
 
 function isSuggestedMatchBooked(a:string,b:string){
@@ -369,7 +407,7 @@ function resetStoredPoints(){ localStorage.removeItem(STORAGE_KEY); location.rel
 
 let currentTerritory:TerritoryId = (localStorage.getItem('scSelectedTerritory') as TerritoryId) || 'wwf1985_90';
 let currentScreen:'home'|'engine' = (localStorage.getItem('scCurrentScreen') as 'home'|'engine') || 'home';
-type AppView = 'dashboard'|'newMatch'|'cardBuilder'|'rosterView'|'rankings'|'feuds';
+type AppView = 'dashboard'|'newMatch'|'cardBuilder'|'rosterView'|'rankings'|'feuds'|'completedShows';
 type SetupType = 'none'|'singles'|'tag'|'sixManTag'|'eightManTag'|'battleRoyal'|'royalRumble'|'survivorSeries'|'survivorSeries4'|'survivorSeries5'|'tagBattleRoyal'|'bunkhouseBattleRoyal'|'warGames';
 let currentView:AppView = (localStorage.getItem('scCurrentView') as AppView) || 'dashboard';
 let setupType:SetupType = 'none';
@@ -380,6 +418,48 @@ let openCardMatchId:number|null = null;
 const UNIVERSE_SAVE_KEY = 'scPersistentUniverse_v1';
 const EVENT_CARD_KEY = 'scEventCard_v1';
 const EVENT_CARDS_KEY = 'scEventCardsByTerritory_v1';
+const COMPLETED_SHOWS_KEY = 'scCompletedShows_v1';
+let completedShows:CompletedShow[]=[];
+let archiveLoadFailed=false;
+let selectedArchiveId:string|null=null;
+
+function loadCompletedShows(){
+ try {
+  completedShows=parseCompletedShows(JSON.parse(localStorage.getItem(COMPLETED_SHOWS_KEY)||'[]'));
+  archiveLoadFailed=false;
+ } catch(err){
+  archiveLoadFailed=true;
+  console.warn('Could not read completed shows archive',err);
+ }
+}
+function isCardArchived(card:EventCard){
+ return !!card.showId && completedShows.some(show=>show.id===card.showId&&show.card.territory===card.territory);
+}
+function archiveCompletedCard(card:EventCard){
+ if(!isCompletedCard(card)) return false;
+ ensureShowId(card);
+ if(archiveLoadFailed) return false;
+ if(isCardArchived(card)) return true;
+ const show=snapshotCompletedShow(card);
+ if(!show) return false;
+ const next=[show,...completedShows];
+ try {
+  // Do not report success or discard the current card until its full snapshot was written.
+  localStorage.setItem(COMPLETED_SHOWS_KEY,JSON.stringify(next));
+  completedShows=next;
+  return true;
+ } catch(err){
+  console.warn('Could not save completed show',err);
+  return false;
+ }
+}
+function restoreCompletedShows(shows:CompletedShow[]){
+ localStorage.setItem(COMPLETED_SHOWS_KEY,JSON.stringify(shows));
+ completedShows=shows;
+ archiveLoadFailed=false;
+ selectedArchiveId=null;
+}
+loadCompletedShows();
 
 type TerritoryCardMap = Partial<Record<TerritoryId, EventCard>>;
 
@@ -391,6 +471,7 @@ type UniverseBackup = {
  currentView: AppView;
  eventCard: EventCard;
  eventCards?: TerritoryCardMap;
+ completedShows?:CompletedShow[];
  rosterRelations: RosterRelations;
  feuds: Feud[];
  recentMatchups: string[];
@@ -428,6 +509,7 @@ function normalizeEventCardForTerritory(card: EventCard | undefined, territory: 
   }
  }
  if(normalized.matches.some(m=>m.draft && !m.result) && (normalized.status==='booked'||normalized.status==='complete')) normalized.status='building';
+ ensureShowId(normalized);
  return normalized;
 }
 
@@ -445,6 +527,7 @@ function writeTerritoryCards(cards: TerritoryCardMap){
 
 function saveEventCardForTerritory(territory: TerritoryId = currentTerritory, card: EventCard = eventCard){
  const cards = readTerritoryCards();
+ ensureShowId(card);
  cards[territory] = normalizeEventCardForTerritory(card, territory);
  writeTerritoryCards(cards);
 }
@@ -488,7 +571,7 @@ function hydrateSavedUniverse(){
   if(data.currentTerritory) currentTerritory = data.currentTerritory;
   if(data.currentScreen) currentScreen = data.currentScreen;
   if(data.currentView) currentView = data.currentView;
-  if(data.eventCards) writeTerritoryCards(data.eventCards);
+  if(data.eventCards) writeTerritoryCards({...data.eventCards,...readTerritoryCards()});
   if(data.eventCard){
    const cardTerritory = data.eventCard.territory || currentTerritory;
    const cards = readTerritoryCards();
@@ -512,7 +595,7 @@ function hydrateSavedUniverse(){
  }
 }
 
-function universeSnapshot(): UniverseBackup {
+function universeSnapshot(includeArchives=false): UniverseBackup {
  return {
   version: 1,
   savedAt: new Date().toISOString(),
@@ -521,6 +604,7 @@ function universeSnapshot(): UniverseBackup {
   currentView,
   eventCard,
   eventCards: readTerritoryCards(),
+  ...(includeArchives?{completedShows}:{}),
   rosterRelations,
   feuds,
   recentMatchups,
@@ -532,6 +616,7 @@ function universeSnapshot(): UniverseBackup {
 function saveUniverseState(){
  try {
   saveEventCard();
+  if(isCompletedCard(eventCard)) archiveCompletedCard(eventCard);
   localStorage.setItem(UNIVERSE_SAVE_KEY, JSON.stringify(universeSnapshot()));
   localStorage.setItem('scSelectedTerritory', currentTerritory);
   localStorage.setItem('scCurrentScreen', currentScreen);
@@ -548,7 +633,8 @@ function saveUniverseState(){
 
 function exportUniverseBackup(){
  saveUniverseState();
- const data = JSON.stringify(universeSnapshot(), null, 2);
+ if(archiveLoadFailed){ alert('The completed shows archive could not be read. Exporting current universe data without archived shows.'); }
+ const data = JSON.stringify(universeSnapshot(!archiveLoadFailed), null, 2);
  const blob = new Blob([data], {type:'application/json'});
  const url = URL.createObjectURL(blob);
  const a = document.createElement('a');
@@ -566,6 +652,12 @@ function importUniverseBackup(file: File){
  reader.onload = () => {
   try {
    const data = JSON.parse(String(reader.result)) as Partial<UniverseBackup>;
+   const importedArchive=data.completedShows===undefined?undefined:parseCompletedShows(data.completedShows);
+   if(importedArchive!==undefined){
+    if((completedShows.length||archiveLoadFailed) && !confirm('Restore the completed-show archive from this backup? This replaces the current archive. Export your current backup first if you want to keep it.')) return;
+    restoreCompletedShows(importedArchive);
+   }
+   selectedArchiveId=null;
    if(data.currentTerritory) currentTerritory = data.currentTerritory;
    if(data.currentScreen) currentScreen = data.currentScreen;
    if(data.currentView) currentView = data.currentView;
@@ -585,7 +677,7 @@ function importUniverseBackup(file: File){
     allWrestlers.forEach(w=>{ if(typeof storedPoints.wrestlers[w.id]==='number') w.pp=storedPoints.wrestlers[w.id]; });
    }
    saveUniverseState();
-   alert('Squared Circle universe backup imported.');
+   alert(importedArchive===undefined?'Squared Circle universe backup imported. Existing completed-show history was kept.':'Squared Circle universe backup and completed shows imported.');
    render();
   } catch(err) {
    alert('Could not import this backup file.');
@@ -598,7 +690,7 @@ function importUniverseBackup(file: File){
 function resetUniverseSave(){
  const ok = confirm('Reset all saved Squared Circle universe data on this device? This cannot be undone unless you exported a backup.');
  if(!ok) return;
- [UNIVERSE_SAVE_KEY, EVENT_CARD_KEY, EVENT_CARDS_KEY, REL_KEY, HISTORY_KEY, FEUD_KEY, MATCHUP_KEY, STORAGE_KEY, 'scSelectedTerritory', 'scCurrentScreen', 'scCurrentView'].forEach(k=>localStorage.removeItem(k));
+ [UNIVERSE_SAVE_KEY, EVENT_CARD_KEY, EVENT_CARDS_KEY, COMPLETED_SHOWS_KEY, REL_KEY, HISTORY_KEY, FEUD_KEY, MATCHUP_KEY, STORAGE_KEY, 'scSelectedTerritory', 'scCurrentScreen', 'scCurrentView'].forEach(k=>localStorage.removeItem(k));
  location.reload();
 }
 
@@ -615,6 +707,19 @@ function renderSavePanel(){
 }
 
 hydrateSavedUniverse();
+// Always begin a fresh session at the universe selector, after restoring saved data.
+currentScreen='home';
+currentView='dashboard';
+// Recover any still-present completed card from an earlier release, in each territory.
+for(const [territory,saved] of Object.entries(readTerritoryCards())){
+ if(saved && isCompletedCard(saved)){
+  const normalized=normalizeEventCardForTerritory(saved,territory as TerritoryId);
+  archiveCompletedCard(normalized);
+  saveEventCardForTerritory(territory as TerritoryId,normalized);
+  if(eventCard.territory===normalized.territory && isCompletedCard(eventCard)) eventCard=normalized;
+ }
+}
+if(isCompletedCard(eventCard)) archiveCompletedCard(eventCard);
 window.addEventListener('beforeunload', saveUniverseState);
 setInterval(saveUniverseState, 15000);
 
@@ -1043,7 +1148,7 @@ function runAuto(){ let guard=0; while(currentMatch && !currentMatch.result && g
 function createCard(){
  if(isCardBooked()) return;
  if(eventCard.matches.length && !confirm('Clear this card and its saved results?')) return;
- eventCard={ name:(document.getElementById('cardName') as HTMLInputElement).value || 'Tonight’s Card', date:(document.getElementById('cardDate') as HTMLInputElement).value || '', venue:(document.getElementById('cardVenue') as HTMLSelectElement).value || '', eventType:((document.getElementById('cardEventType') as HTMLSelectElement)?.value as EventType) || eventCard.eventType || 'TV Show', territory:currentTerritory, matches:[], history:[], status:'building' };
+ eventCard={ showId:newShowId(), name:(document.getElementById('cardName') as HTMLInputElement).value || 'Tonight’s Card', date:(document.getElementById('cardDate') as HTMLInputElement).value || '', venue:(document.getElementById('cardVenue') as HTMLSelectElement).value || '', eventType:((document.getElementById('cardEventType') as HTMLSelectElement)?.value as EventType) || eventCard.eventType || 'TV Show', territory:currentTerritory, matches:[], history:[], status:'building' };
  currentMatch=null; openCardMatchId=null;
  saveUniverseState();
  render();
@@ -1124,6 +1229,7 @@ function bookCard(){
  if(isCardBooked()) return;
  saveCardFromForm();
  if(!eventCard.matches.length){ alert('Add at least one match before booking the card.'); return; }
+ if(!validShowDate(eventCard.date)){ alert('Choose a valid show date before booking the card.'); return; }
  const draft=eventCard.matches.find(m=>m.draft);
  if(draft){ alert('Confirm or delete each draft match before booking the card.'); return; }
  const invalid=eventCard.matches.find(m=>!m.result && matchBookingError(m));
@@ -1151,16 +1257,28 @@ function addCardMatch(){
  requestAnimationFrame(()=>document.getElementById(`card-match-${slot.id}`)?.scrollIntoView({behavior:'smooth',block:'nearest'}));
 }
 function startNextShow(){
+ if(!isShowComplete()) return;
  const previous=eventCard;
+ const dateInput=document.getElementById('nextShowDate') as HTMLInputElement|null;
+ const date=dateInput?dateInput.value:suggestedNextShowDate(previous.date);
+ if(!validShowDate(date) || (validShowDate(previous.date) && date<previous.date)){
+  alert('Choose a valid next show date on or after the completed show date.'); return;
+ }
+ if(!archiveCompletedCard(previous)){
+  alert('This show could not be archived. Its card and results have been kept. Export a backup or free storage and retry.'); return;
+ }
  eventCard=createDefaultEventCard(currentTerritory);
+ eventCard.showId=newShowId();
  eventCard.eventType=previous.eventType || eventCard.eventType;
  eventCard.venue=previous.venue || eventCard.venue;
+ eventCard.date=date;
  eventCard.name='Next Card';
  eventCard.history=[];
  eventCard.matches=[];
  eventCard.status='building';
  currentMatch=null;
- openCardMatchId=1;
+ openCardMatchId=null;
+ selectedArchiveId=null;
  saveUniverseState();
  render();
 }
@@ -1492,6 +1610,7 @@ function showSpecialResult(logs:string[]){
 function selectUniverse(id:TerritoryId){
  saveEventCardForTerritory(currentTerritory, eventCard);
  currentTerritory=id;
+ selectedArchiveId=null;
  currentScreen='engine';
  localStorage.setItem('scSelectedTerritory', id);
  localStorage.setItem('scCurrentScreen', 'engine');
@@ -1502,17 +1621,35 @@ function selectUniverse(id:TerritoryId){
  render();
 }
 function renderHome(){
+ const choiceCopy:Record<TerritoryId,{era:string; title:string; description:string}>={
+  crockett1986:{era:'1986',title:'Crockett Mid-Atlantic',description:'Studio wrestling, regional rivalries and championship chases.'},
+  wwf1985_90:{era:'1985–90',title:'WWF / New York',description:'The big-arena era, larger-than-life stars and blockbuster cards.'},
+  combined:{era:'Cross-territory',title:'Combined Universe',description:'Bring both rosters together for dream matches and new rivalries.'}
+ };
  const universeCards=territories.map(t=>{
   const wrestlerCount = allWrestlers.filter(w=>t.id==='combined'||w.territory===t.id).length;
   const teamCount = officialTagTeams.filter(tm=>tm.territory==='both'||tm.territory===t.id||t.id==='combined').length;
   const managerCount = managers.filter(m=>m.id!=='none' && (m.territory==='both'||m.territory===t.id||t.id==='combined')).length;
-  return `<button class="universeCard" data-universe="${t.id}"><span>${t.name}</span><em>${t.note}</em><strong>${wrestlerCount} wrestlers · ${teamCount} teams · ${managerCount} managers</strong></button>`;
+  const copy=choiceCopy[t.id];
+  return `<button type="button" class="territoryChoice territoryChoice--${t.id}" data-universe="${t.id}">
+   <span class="territoryChoiceEra">${copy.era}</span>
+   <span class="territoryChoiceTitle">${copy.title}</span>
+   <span class="territoryChoiceDescription">${copy.description}</span>
+   <span class="territoryChoiceStats"><span><b>${wrestlerCount}</b> Wrestlers</span><span><b>${teamCount}</b> Teams</span><span><b>${managerCount}</b> Managers</span></span>
+   <span class="territoryChoiceAction">Enter universe <span aria-hidden="true">→</span></span>
+  </button>`;
  }).join('');
  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
- <div class="app">
-  <section class="hero homeHero"><div class="brandline">Squared Circle Helper <span class="buildMarker">${BUILD_LABEL}</span></div><div class="title">Choose Your Universe</div><div class="subtitle">Pick the book/territory you want to play in.</div></section>
-  <section class="universeGrid">${universeCards}<div class="universeCard disabled"><span>Future Book / Territory</span><em>Reserved for the next uploaded book.</em><strong>Addable later</strong></div></section>
- </div>`;
+ <main class="app universeLanding">
+  <header class="arenaBanner">
+   <span class="arenaBuild">${BUILD_LABEL}</span>
+   <h1 class="arenaWordmark" aria-label="Squared Circle Helper"><span class="arenaWordmarkMain" aria-hidden="true">SQUARED<span>CIRCLE</span></span><span class="arenaWordmarkHelper" aria-hidden="true">HELPER</span></h1>
+  </header>
+  <section class="territorySelector" aria-labelledby="territorySelectorHeading">
+   <h2 id="territorySelectorHeading">Choose your universe</h2>
+   <div class="territoryChoices">${universeCards}</div>
+  </section>
+ </main>`;
  document.querySelectorAll('[data-universe]').forEach(b=>b.addEventListener('click',()=>selectUniverse((b as HTMLElement).dataset.universe as TerritoryId)));
 }
 
@@ -1525,22 +1662,23 @@ function render(){
  const teamOpts='<option value="manual">Manual / ad hoc team</option>'+eligibleTagTeams().map(tm=>`<option value="${tm.id}">${tm.name}${tm.rating?` (${tm.rating})`:''}</option>`).join('');
  const managerOpts=eligibleManagers().map(m=>`<option value="${m.id}">${m.name}${m.note?` — ${m.note}`:''}</option>`).join('');
  const t=territories.find(x=>x.id===currentTerritory)!;
- const nav = `<nav class="heroNavBar" aria-label="Territory tools"><button class="tab ${currentView==='newMatch'?'active':''}" data-view="newMatch">New Match</button><button class="tab ${currentView==='cardBuilder'?'active':''}" data-view="cardBuilder">Book Show</button><button class="tab ${currentView==='rosterView'?'active':''}" data-view="rosterView">Roster View</button><button class="tab ${currentView==='rankings'?'active':''}" data-view="rankings">Rankings</button><button class="tab ${currentView==='feuds'?'active':''}" data-view="feuds">Feuds</button></nav>`;
+ const nav = currentView==='dashboard' ? '' : `<nav class="heroNavBar deskNav" aria-label="Territory tools">${deskTools.map(({view,label})=>`<button type="button" class="tab ${currentView===view?'active':''}" data-view="${view}" ${currentView===view?'aria-current="page"':''}>${deskIcon(view)}<span>${label}</span></button>`).join('')}</nav>`;
+
  let body = '';
  if(currentView==='newMatch') body = renderNewMatchScreen(opts, teamOpts, managerOpts);
  else if(currentView==='cardBuilder'){ eventCard=normalizeEventCardForTerritory(eventCard,currentTerritory); body = `<div class="singlePane">${renderCardBuilder(opts)}</div>`; }
+ else if(currentView==='completedShows') body = `<div class="singlePane">${renderCompletedShows()}</div>`;
  else if(currentView==='rosterView') body = `<div class="singlePane">${renderRosterView()}</div>`;
  else if(currentView==='rankings') body = `<div class="singlePane">${renderRankingsView()}</div>`;
  else if(currentView==='feuds') body = `<div class="singlePane">${renderFeudsView()}</div>`;
  else body = renderDashboard();
  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
- <div class="app theme-${currentTerritory}">
-  <section class="hero"><button class="tab universeReturn" id="backHome">← Universe Menu</button><div class="brandline">Squared Circle Helper <span class="buildMarker">${BUILD_LABEL}</span></div><div class="title">Digital Territory Engine</div><div class="subtitle">${t.name}</div>${nav}</section>
+ <div class="app theme-${currentTerritory} ${currentView==='dashboard'?'deskShell':''}">
+  <section class="hero deskHeader"><div class="deskHeaderTop"><div><div class="brandline">Squared Circle Helper <span class="buildMarker">${BUILD_LABEL}</span></div><div class="title">${t.name}</div></div><button type="button" class="tab universeReturn" id="backHome">${deskIcon('universe')}<span>Universe Menu</span></button></div>${nav}</section>
   <main class="contentPane">${body}</main>
  </div>`;
  document.getElementById('backHome')?.addEventListener('click',()=>{saveEventCardForTerritory(currentTerritory,eventCard); currentScreen='home'; localStorage.setItem('scCurrentScreen','home'); currentMatch=null; render();});
- document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{currentView=(b as HTMLElement).dataset.view as AppView; localStorage.setItem('scCurrentView',currentView); setupType = currentView==='newMatch' ? setupType : 'none'; render();}));
- document.getElementById('bookShowFromDashboard')?.addEventListener('click',()=>{ currentView='cardBuilder'; localStorage.setItem('scCurrentView',currentView); setupType='none'; render(); });
+ document.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{currentView=(b as HTMLElement).dataset.view as AppView; selectedArchiveId=null; localStorage.setItem('scCurrentView',currentView); setupType = currentView==='newMatch' ? setupType : 'none'; render();}));
  document.getElementById('matchType')?.addEventListener('change',()=>{setupType=(document.getElementById('matchType') as HTMLSelectElement).value as SetupType; render();});
  document.getElementById('startSingles')?.addEventListener('click',startSingles);
  document.getElementById('randomSinglesExhibition')?.addEventListener('click',randomizeSinglesExhibition);
@@ -1567,6 +1705,21 @@ function render(){
  document.getElementById('saveCardBottom')?.addEventListener('click',saveCardAndStay);
  document.getElementById('returnFederation')?.addEventListener('click',returnToFederation);
  document.getElementById('startNextShow')?.addEventListener('click',startNextShow);
+ document.getElementById('retryShowArchive')?.addEventListener('click',()=>{ archiveCompletedCard(eventCard); render(); });
+ document.getElementById('viewCompletedShows')?.addEventListener('click',()=>openCompletedShows(isCardArchived(eventCard)?eventCard.showId:undefined));
+ document.getElementById('backToShowHistory')?.addEventListener('click',()=>openCompletedShows());
+ document.getElementById('backToCurrentCard')?.addEventListener('click',returnToCurrentCard);
+ document.querySelectorAll<HTMLButtonElement>('[data-openshow]').forEach(button=>button.addEventListener('click',()=>openCompletedShows(button.dataset.openshow)));
+ document.getElementById('searchCompletedShows')?.addEventListener('input',e=>{
+  const query=(e.currentTarget as HTMLInputElement).value.trim().toLowerCase();
+  const rows=Array.from(document.querySelectorAll<HTMLElement>('.archiveShowRow'));
+  rows.forEach(row=>row.hidden=!(row.textContent||'').toLowerCase().includes(query));
+  const empty=document.getElementById('noMatchingShows'); if(empty) empty.hidden=rows.some(row=>!row.hidden);
+ });
+ document.querySelector<HTMLButtonElement>('#copyArchivedShow')?.addEventListener('click',e=>{
+  const show=completedShows.find(x=>x.id===selectedArchiveId&&x.card.territory===currentTerritory);
+  if(show) void copyMatchLog(archivedShowText(show),e.currentTarget as HTMLButtonElement);
+ });
  document.getElementById('runBattle')?.addEventListener('click',()=>simulateBattleRoyal(getSelectedEntrants(),false));
  document.getElementById('runRumble')?.addEventListener('click',()=>simulateBattleRoyal(shuffleIds(getSelectedEntrants()),true));
  document.getElementById('selectAllEntrants')?.addEventListener('click',()=>{document.querySelectorAll<HTMLInputElement>('.entrantCheck').forEach(c=>c.checked=true)});
@@ -1586,8 +1739,8 @@ function render(){
  });
  document.querySelectorAll('[data-confirmmatch]').forEach(el=>el.addEventListener('click',()=>confirmCardMatch(Number((el as HTMLElement).dataset.confirmmatch))));
  document.querySelectorAll<HTMLButtonElement>('[data-copycardlog]').forEach(el=>el.addEventListener('click',()=>{
-  const m=eventCard.matches.find(x=>x.id===Number(el.dataset.copycardlog));
-  if(m) void copyMatchLog(m.resultLog?formatSavedNotables(m.resultLog):m.result||'',el);
+  const log=el.closest('.savedResultCard')?.querySelector('.resultLogText')?.textContent;
+  if(log) void copyMatchLog(log,el);
  }));
  document.querySelector<HTMLButtonElement>('#copyCurrentLog')?.addEventListener('click',e=>{
   if(currentMatch) void copyMatchLog(currentMatch.logs.map(l=>readableLog(l.html)).join('\n\n'),e.currentTarget as HTMLButtonElement);
@@ -1698,9 +1851,68 @@ function installWrestlerSearch(){
   list.before(search); search.addEventListener('input',()=>{const q=search.value.trim().toLowerCase(); list.querySelectorAll<HTMLElement>('label').forEach(row=>row.hidden=!(row.textContent||'').toLowerCase().includes(q));});
  });
 }
+// Functional monochrome navigation icons. Labels remain visible and accessible.
+type DeskIcon = AppView | 'backup' | 'universe';
+const deskTools:{view:AppView;label:string}[]=[
+ {view:'dashboard',label:'Promoter’s Desk'},
+ {view:'newMatch',label:'New Match'},
+ {view:'cardBuilder',label:'Book Show'},
+ {view:'completedShows',label:'Completed Shows'},
+ {view:'rosterView',label:'Roster'},
+ {view:'rankings',label:'Rankings'},
+ {view:'feuds',label:'Feuds'}
+];
+function deskIcon(icon:DeskIcon){
+ const art:Record<DeskIcon,string>={
+  dashboard:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 9v12"/>',
+  newMatch:'<path d="M3 3h18v15H3zM3 7h18M3 11h18M3 15h18M3 18v3M21 18v3"/><path d="M3 2v3M21 2v3"/>',
+  cardBuilder:'<rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8 10h8M8 14h8M8 18h5"/>',
+  completedShows:'<path d="M3 7h18v14H3zM2 3h20v4H2zM9 11h6"/><path d="m9 16 2 2 4-4"/>',
+  rosterView:'<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M17 12a5 5 0 0 1 4 5v3"/>',
+  rankings:'<path d="M3 21h18M5 21v-7h4v7M10 21V9h4v12M15 21V3h4v18"/><path d="M3 9l4-4"/>',
+  feuds:'<path d="m3 5 6 6-4 4 6 6M21 5l-6 6 4 4-6 6M3 5h5M3 5v5M21 5h-5M21 5v5"/>',
+  backup:'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v7h10V3M7 21v-7h10v7M14 5v3"/>',
+  universe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.5-4-9s1.5-6.5 4-9z"/>'
+ };
+ return `<svg class="deskIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${art[icon]}</svg>`;
+}
+
 function renderDashboard(){
- const t=territories.find(x=>x.id===currentTerritory)!;
- return `<div class="singlePane"><div class="card empty"><h2>${t.name}</h2><p>${t.note}</p><div class="dashGrid"><div><div class="roster-count">${roster().length}</div><div class="tiny">wrestlers loaded</div></div><div><div class="roster-count">${eligibleTagTeams().length}</div><div class="tiny">official teams</div></div><div><div class="roster-count">${eligibleManagers().filter(m=>m.id!=='none').length}</div><div class="tiny">managers</div></div></div><p class="tiny">Use the command stack in the top panel to start a match, build a card, browse the roster, view rankings, or track feuds.</p><div class="formrow"><button id="bookShowFromDashboard">Book Show</button></div></div>${renderSavePanel()}</div>`;
+ const available=roster();
+ const rosterIds=new Set(available.map(w=>w.id));
+ const ranked=territoryRankedWrestlers(currentTerritory);
+ const archives=showsForTerritory(completedShows,currentTerritory);
+ const rivalries=activeFeuds().filter(f=>rosterIds.has(f.a)&&rosterIds.has(f.b));
+ const confirmed=eventCard.matches.filter(m=>!m.draft).length;
+ const finished=eventCard.matches.filter(m=>!!m.result).length;
+ const complete=isCompletedCard(eventCard);
+ const booked=eventCard.status==='booked';
+ const status=complete?'Complete':booked?'Booked':'Building';
+ const progress=confirmed ? `${finished}/${confirmed} matches completed` : 'No confirmed matches yet';
+ const showAction=complete?'View show results':booked?'Resume booked show':'Book show';
+ const tile=(view:AppView,label:string,headline:string,detail:string)=>`<button type="button" data-view="${view}" class="deskTile deskTile--${view}">
+  <span class="deskTileTop"><span class="deskTileIcon">${deskIcon(view)}</span><span class="deskArrow" aria-hidden="true">↗</span></span>
+  <span class="deskTileLabel">${label}</span><span class="deskTileHeadline">${escapeHtml(headline)}</span><span class="deskTileDetail">${escapeHtml(detail)}</span>
+ </button>`;
+ return `<div class="promoterDesk">
+  <button type="button" class="deskFeature" data-view="cardBuilder">
+   <span class="deskFeatureContent">
+    <span class="deskFeatureTop"><span class="deskFeatureCaption">${deskIcon('cardBuilder')} Current show</span><span class="deskShowStatus deskShowStatus--${status.toLowerCase()}">${status}</span></span>
+    <strong class="deskFeatureTitle">${escapeHtml(eventCard.name||'Untitled show')}</strong>
+    <span class="deskFeatureMeta">${escapeHtml(eventCard.date||'Date TBD')} · ${escapeHtml(eventCard.eventType)}<span class="deskFeatureVenue">${escapeHtml(eventCard.venue||'Venue TBD')}</span></span>
+    <span class="deskFeatureProgress">${progress}</span>
+    <span class="deskFeatureAction">${showAction} <span aria-hidden="true">→</span></span>
+   </span>
+  </button>
+  <div class="deskTools">
+   ${tile('newMatch','New Match','Step into the ring','Quick matches and full simulations')}
+   ${tile('completedShows','Completed Shows',archiveLoadFailed?'History unavailable':`${archives.length} completed ${archives.length===1?'show':'shows'}`,archives.length&&!archiveLoadFailed?`Latest: ${archives[0].card.date}`:'Review past results and match logs')}
+   ${tile('rosterView','Roster',`${available.length} wrestlers`,`${eligibleTagTeams().length} teams · ${eligibleManagers().filter(m=>m.id!=='none').length} managers`)}
+   ${tile('rankings','Rankings',ranked[0]?ranked[0].name:'No ranked wrestlers',ranked[0]?`#1 singles · ${ranked[0].pp} PP`:'Singles and tag team rankings')}
+   ${tile('feuds','Feuds',`${rivalries.length} active ${rivalries.length===1?'rivalry':'rivalries'}`,'Manage feud heat and storylines')}
+   <details class="deskBackup"><summary class="deskTile deskTile--backup"><span class="deskTileTop"><span class="deskTileIcon">${deskIcon('backup')}</span><span class="deskArrow deskBackupArrow" aria-hidden="true">⌄</span></span><span class="deskTileLabel">Save &amp; Backup</span><span class="deskTileHeadline">Universe data</span><span class="deskTileDetail">Save, export or import backups</span></summary>${renderSavePanel()}</details>
+  </div>
+ </div>`;
 }
 
 function commonMatchOptions(managerOpts:string){
@@ -1883,6 +2095,7 @@ function renderCardBuilder(opts:string){
  const hero=`<div class="bookingPageTop"><button id="returnFederation" class="secondary backToFederation">← Return to Federation</button></div><div class="bookingHero"><div><span class="eyebrow">${universeName} · ${statusLabel}</span><h2>${escapeHtml(eventCard.name || 'Untitled Card')}</h2><div class="bookingHeroMeta">${escapeHtml(eventCard.eventType)} · ${escapeHtml(eventCard.venue || 'Venue TBD')} · ${escapeHtml(eventCard.date || 'Date TBD')}</div></div><div class="bookingHeroCount"><strong>${eventCard.matches.filter(m=>!m.draft).length}</strong><span>confirmed</span></div></div>`;
  if(isShowComplete()){
   eventCard.status='complete';
+  archiveCompletedCard(eventCard);
   return `<div class="card bookingSheetPage showCompleteMode">${renderShowCompletePanel()}<h3>Show Results</h3>${renderSavedResults()}</div>`;
  }
  const booked=isCardBooked();
@@ -1890,7 +2103,7 @@ function renderCardBuilder(opts:string){
  const runNext=booked ? (firstRunnable ? `<button class="secondary" data-cardquick="${firstRunnable.id}">Run Next Match</button>` : '<button class="secondary" disabled>Show Complete</button>') : '<button class="secondary" disabled title="Book the card before running matches">Run Next Match</button>';
  const buildButtons=booked ? `<button id="unlockCard" class="secondary" ${eventCard.matches.some(m=>m.result)?'disabled':''}>Unlock/Edit Card</button>${runNext}<button id="saveCard" class="secondary">Save Card</button>` : `<button id="createCard" class="secondary">Create / Reset Card</button><button id="addCardMatch">Add Match</button><button id="bookCard" class="secondary">Book Card</button>${runNext}<button id="saveCard" class="secondary">Save Card</button>`;
  const setupOpen=booked?'':' open';
- return `<div class="card bookingSheetPage">${hero}<details class="showSetupPanel"${setupOpen}><summary>Show Setup</summary><div class="formrow"><div><label>Show Name</label><input id="cardName" value="${escapeHtml(eventCard.name)}" ${booked?'disabled':''}></div><div><label>Event Type</label><select id="cardEventType" ${booked?'disabled':''}>${eventOpts}</select></div></div><div class="formrow"><div><label>Date</label><input id="cardDate" value="${escapeHtml(eventCard.date)}" ${booked?'disabled':''}></div><div><label>Venue</label><select id="cardVenue" ${booked?'disabled':''}>${venueOptions()}</select></div></div><div class="formrow"><div><label>Current Universe</label><div class="staticField">${universeName}</div></div><div><label>Status</label><div class="staticField">${statusLabel}</div></div></div><div class="tiny conditionalHelp">Confirm each matchup, then Book Card to lock the lineup and run the show in order.</div></details><div class="cardBuilderActions bookingToolbar">${buildButtons}</div>${renderCurrentCardSummary()}<section class="bookingSheetList">${eventCard.matches.map((m,i)=>renderCardMatchSlot(m,typeOpts(m),i)).join('')}</section>${renderBookingAdvisor()}<h3>Saved Results</h3>${renderSavedResults()}</div>`;
+ return `<div class="card bookingSheetPage">${hero}<details class="showSetupPanel"${setupOpen}><summary>Show Setup</summary><div class="formrow"><div><label>Show Name</label><input id="cardName" value="${escapeHtml(eventCard.name)}" ${booked?'disabled':''}></div><div><label>Event Type</label><select id="cardEventType" ${booked?'disabled':''}>${eventOpts}</select></div></div><div class="formrow"><div><label>Date</label><input id="cardDate" type="date" value="${escapeHtml(eventCard.date)}" ${booked?'disabled':''}></div><div><label>Venue</label><select id="cardVenue" ${booked?'disabled':''}>${venueOptions()}</select></div></div><div class="formrow"><div><label>Current Universe</label><div class="staticField">${universeName}</div></div><div><label>Status</label><div class="staticField">${statusLabel}</div></div></div><div class="tiny conditionalHelp">Confirm each matchup, then Book Card to lock the lineup and run the show in order.</div></details><div class="cardBuilderActions bookingToolbar">${buildButtons}</div>${renderCurrentCardSummary()}<section class="bookingSheetList">${eventCard.matches.map((m,i)=>renderCardMatchSlot(m,typeOpts(m),i)).join('')}</section>${renderBookingAdvisor()}<h3>Saved Results</h3>${renderSavedResults()}</div>`;
 }
 
 function renderSpecial(opts:string){
