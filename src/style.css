@@ -1062,3 +1062,49 @@ body:before, .app .hero:before, .app .hero:after { display:none; }
 @media(prefers-reduced-motion:reduce) {
  .app .deskTools button.deskTile,.app .deskTools summary.deskTile { transition:none; }
 }
+
+/* Build 22D: compact functional controls, same visual system. */
+.app .advisorRefreshRow {
+ display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+ gap:10px; margin:12px 0;
+}
+.app .suggestionRow.rematch { border-left:3px solid #c8ad77; }
+.app .cardManagerFields { margin-top:12px; }
+.app .ringsideLine { padding:10px 14px; color:var(--muted,#a9b4bf); font-size:.88rem; }
+
+/* 22D.1: keep storyline follow-ups prominent without crowding the card. */
+.app .advisorGroup { display:grid; gap:8px; margin-top:16px; }
+.app .advisorGroup h4 { margin:0; color:var(--muted); font-size:13px; font-weight:700; }
+.app .suggestionRow.story { border-left:3px solid #d1b27a; }
+.app .suggestionRow.tag { border-left:3px solid #8daec4; }
+.app .advisorOrder { display:flex; justify-content:flex-end; margin:0 0 10px; }
+.app .advisorOrder button { font-size:12px; padding:8px 12px; }
+
+/* 22D.2: separate advisor access and restrained, accessible feud heat. */
+.app .deskTools .deskTile.deskTile--bookingAdvisor { --tile-accent:#e3c99b; --tile-tint:#423721; }
+.app .deskBackup { grid-column:1/-1; }
+.app .deskTools .deskBackup>summary.deskTile { min-height:0; height:auto; }
+.app .deskBackup:not([open])>summary .deskTileHeadline { font-size:17px; }
+.app .advisorPageHeader { flex-wrap:wrap; gap:12px; }
+.app .advisorPageActions { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.app .dedicatedAdvisor { padding:16px; margin-top:0; }
+.app .heat--developing { --heat:#d2b67d; }
+.app .heat--simmering { --heat:#e9ce78; }
+.app .heat--heated { --heat:#efad77; }
+.app .heat--red-hot { --heat:#f28b87; }
+.app .story-opportunity { --heat:#d1b27a; }
+.app .cardSummaryRow:is(.heat--developing,.heat--simmering,.heat--heated,.heat--red-hot,.story-opportunity),
+.app .suggestionRow:is(.heat--developing,.heat--simmering,.heat--heated,.heat--red-hot,.story-opportunity),
+.app .feudRow:is(.heat--developing,.heat--simmering,.heat--heated,.heat--red-hot) {
+ border-left:3px solid var(--heat);
+}
+.app .rivalryFlag,.app .rivalryFlag>span {
+ color:var(--heat); font-size:11px; font-weight:650;
+}
+.app .rivalryFlag {
+ display:flex; align-items:center; flex-wrap:wrap; gap:6px 9px; margin-top:7px; line-height:1.35;
+}
+.app .rivalryFlag>span { display:inline-flex; margin:0; }
+.app .rivalryFlag .heatMeter { display:inline-flex; gap:3px; align-items:center; }
+.app .heatMeter i { display:inline-block; width:6px; height:7px; border-radius:1px; background:#46515d; }
+.app .heatMeter i.filled { background:var(--heat); }

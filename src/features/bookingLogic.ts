@@ -1,7 +1,7 @@
 import type { EventType, TerritoryId, Wrestler } from '../types';
 
 export function qprValue(qpr:string){
- const m=qpr.match(/[A-G]/);
+ const m=qpr.trim().match(/[A-G]$/);
  return m ? (8-(m[0].charCodeAt(0)-64)) : 1;
 }
 
