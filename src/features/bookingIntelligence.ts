@@ -149,13 +149,31 @@ export function storyOpportunities(roster:Wrestler[],bouts:RecentBout[],teams:Ta
   const finish=storyFinish(bout.finishMethod,bout.text||'');
   const chaotic=['doubleDQ','doubleCountout'].includes(finish);
   const repeated=bouts.slice(i+1).some(x=>x.dirty&&(singles?x.singles&&x.ids.includes(aIds[0])&&x.ids.includes(bIds[0]):!!x.teamA&&!!x.teamB&&teamKey(x.teamA,x.teamB)===key));
-  if(chaotic){
+  // A surprise winner deserves a follow-up even if the finish was disputed.
+  // Use actual pre-match PP, never the current ranking, to establish a major upset.
+  const winner=singles&&bout.winnerId?byId.get(bout.winnerId):undefined;
+  const loser=winner?byId.get(bout.ids.find(id=>id!==winner.id)||''):undefined;
+  const wp=winner?priorPP(bout,winner):undefined,lp=loser?priorPP(bout,loser):undefined;
+  const upset=wp!==undefined&&lp!==undefined&&majorUpset(wp,lp);
+  const lowCardMismatch=singles&&(()=>{
+   const a=byId.get(aIds[0])!,b=byId.get(bIds[0])!;
+   const ap=priorPP(bout,a)??a.pp,bp=priorPP(bout,b)??b.pp;
+   return Math.abs(ap-bp)>350&&Math.min(ap,bp)<=250;
+  })();
+  if(upset&&winner&&wp!==undefined&&lp!==undefined){
+   const disputed=finish!=='clean';
+   const rule:MatchRule=disputed&&repeated?(bout.rule==='No DQ'?'Steel Cage':'No DQ'):'Standard';
+   result.push(make(winner.name+' upset '+loser!.name+' ('+(lp-wp)+' PP gap) · '+(disputed?'disputed finish · rematch opportunity':'rematch opportunity'),disputed?167:160,rule));
+  }else if(chaotic){
    const rule:MatchRule=singles&&(repeated||bout.rule==='No DQ')?'Steel Cage':'No DQ';
    result.push(make((finish==='doubleDQ'?'Double disqualification':'Double count-out')+' brawl · unresolved rivalry · '+rule+' rematch',170,rule));
   }else if(finish==='timeDraw'||finish==='draw'){
    result.push(make(finish==='timeDraw'?'Time-limit draw · neither side won; a rematch is warranted':'No decision · rematch opportunity',150));
   }else if(finish==='interference'||finish==='dq'||bout.interference){
    const actor=bout.interference;
+   // A routine DQ win against enhancement talent is not a marquee story by itself.
+   // Named interference and repeated disputes remain meaningful leads.
+   if(lowCardMismatch&&!actor&&!repeated&&finish==='dq')continue;
    if(actor?.kind==='manager'){
     const s=make(actor.name+' interfered · rematch without that manager at ringside',165);
     // Match history preserves actual A/B ordering. Never guess an absent manager.
@@ -173,14 +191,8 @@ export function storyOpportunities(roster:Wrestler[],bouts:RecentBout[],teams:Ta
     }
    }
   }else if(finish==='cheating'||finish==='countout'){
-   if(singles){const a=byId.get(aIds[0])!,b=byId.get(bIds[0])!;const ap=priorPP(bout,a)??a.pp,bp=priorPP(bout,b)??b.pp;if(Math.abs(ap-bp)>350&&Math.min(ap,bp)<=250)continue;}
+   if(lowCardMismatch&&!repeated)continue;
    result.push(make(finish==='cheating'?'Illegal leverage · disputed finish':'Count-out · unfinished business',128,singles&&repeated?'No DQ':'Standard'));
-  }else if(singles&&bout.winnerId){
-   const winner=byId.get(bout.winnerId),loser=byId.get(bout.ids.find(id=>id!==bout.winnerId)||'');
-   if(winner&&loser){
-    const wp=priorPP(bout,winner),lp=priorPP(bout,loser);
-    if(wp!==undefined&&lp!==undefined&&majorUpset(wp,lp))result.push(make(winner.name+' upset '+loser.name+' ('+(lp-wp)+' PP gap) · rematch opportunity',160));
-   }
   }
  }
  return result;
@@ -195,6 +207,8 @@ export function bookingSuggestions(roster:Wrestler[],card:EventCard,feuds:Feud[]
  const main=(w:Wrestler)=>(rank.get(w.id)||999)<=12;
  const prelim=(w:Wrestler)=>w.pp<=180||(/[FG]$/.test(w.qpr.trim())&&(rank.get(w.id)||0)>ranked.length*.5);
  const routine=isHouseOrRegularTvEvent(card.eventType);
+ const bigEvent=card.eventType==='Major PPV'||card.eventType==='Biggest PPV';
+ const marqueePair=(a:string,b:string)=>bigEvent&&Math.min(rank.get(a)||999,rank.get(b)||999)<=12&&Math.max(rank.get(a)||999,rank.get(b)||999)<=20;
  const pairCount=(a:string,b:string)=>bouts.filter(x=>x.singles&&x.ids.includes(a)&&x.ids.includes(b)).length;
  const useCount=(id:string)=>bouts.filter(x=>x.ids.includes(id)).length;
  const recentUse=(id:string)=>bouts.slice(0,10).filter(x=>x.ids.includes(id)).length;
@@ -226,7 +240,7 @@ export function bookingSuggestions(roster:Wrestler[],card:EventCard,feuds:Feud[]
    const star=main(a)?a:b, jobber=star===a?b:a;
    offer(star,jobber,'enhancement','Enhancement match · fresh opponent for an upper-card wrestler',card.eventType==='TV Show'?83:70);
   }
-  if(competitive&&opposite&&gap<=30)offer(a,b,'ranking','Competitive face/heel matchup · current rankings',65-gap*.8+(!routine&&main(a)&&main(b)?25:0));
+  if(competitive&&opposite&&gap<=30)offer(a,b,'ranking',marqueePair(a.id,b.id)?'Marquee matchup · high-ranked contenders':'Competitive face/heel matchup · current rankings',65-gap*.8+(!routine&&main(a)&&main(b)?25:0)+(marqueePair(a.id,b.id)?25:0));
  }
  const tagSuggestions:AdvisorSuggestion[]=[];
  const eligible=teams.filter(t=>t.members.every(id=>ids.has(id)&&!busy.has(id)));
@@ -247,16 +261,17 @@ export function bookingSuggestions(roster:Wrestler[],card:EventCard,feuds:Feud[]
  const sorted=[...candidates.values(),...tagSuggestions,...stories].sort((a,b)=>b.score-a.score);
  const result:AdvisorSuggestion[]=[];
  const used=new Set<string>();
- const add=(kind:AdvisorSuggestion['kind']|'storyboard',limit:number)=>{
+ const add=(kind:AdvisorSuggestion['kind']|'storyboard'|'marquee',limit:number)=>{
   let n=0;
   for(const s of sorted){if(n>=limit||result.length>=10)break;
    const participants=suggestionParticipants(s);
-   if((kind==='storyboard'?isStorySuggestion(s):s.kind===kind)&&participants.every(id=>!used.has(id))){
+   if((kind==='storyboard'?isStorySuggestion(s):kind==='marquee'?s.kind==='ranking'&&marqueePair(s.a,s.b):s.kind===kind)&&participants.every(id=>!used.has(id))){
     result.push(s);participants.forEach(id=>used.add(id));n++;
    }
   }
  };
  add('storyboard',3);
+ if(bigEvent)add('marquee',2);
  add('tag',2);
  if(card.eventType==='TV Show'){add('enhancement',4);add('ranking',3);}
  else if(card.eventType==='House Show'){add('ranking',4);add('enhancement',3);}

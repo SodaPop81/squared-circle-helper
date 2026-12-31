@@ -12,7 +12,7 @@ import { isCompletedCard, newShowId, ensureShowId, snapshotCompletedShow, showsF
 import { bookingSuggestions, recentBouts, overexposedPairs, defaultManager, sideManager, resolveAttendance, chooseInterferer, quickFinish, cardParticipants, submissionMove, majorUpset, storyFinish, suggestionParticipants, isStorySuggestion, suggestedCardOrder, storyOpportunities } from './features/bookingIntelligence';
 import type { ManagerAssignments, RingsideAttendance, AdvisorSuggestion } from './features/bookingIntelligence';
 
-const BUILD_LABEL='Build 22D.2';
+const BUILD_LABEL='Build 22D.4';
 let managerAssignments:ManagerAssignments={};
 let advisorRotation=0;
 let displayedSuggestions:AdvisorSuggestion[]=[];
@@ -1013,7 +1013,13 @@ function rollPin(m:Match, attacker:SideState, defender:SideState, move:Move, rea
 }
 function raffle(m:Match){
  const roll=pct(); m.movesUsed++;
- if(roll<=2){ addNotable(m,'Chaotic finish','The match broke down into a double count-out brawl.'); m.result='draw'; m.finishMethod='doubleCountout'; finalizeMatch(m,'Double count-out after the match breaks down.'); return; }
+ if(roll<=2){
+  if(m.rule==='Steel Cage'){
+   addNotable(m,'Cage drama','The match broke down into a brawl inside the cage, but neither wrestler can be counted out.');
+   addLog(m,'<strong>Wrestling Raffle:</strong> A brawl erupts inside the cage; the match continues.','raffle');
+   m.drama+=2;return;
+  }
+  addNotable(m,'Chaotic finish','The match broke down into a double count-out brawl.'); m.result='draw'; m.finishMethod='doubleCountout'; finalizeMatch(m,'Double count-out after the match breaks down.'); return; }
  if(roll<=6){ const target = m.a.currentPP<m.b.currentPP?m.a:m.b; const dmg=d(6)+35; target.currentPP-=dmg; target.blood=true; target.controlPenalty-=1; m.drama+=3; addNotable(m,'Blood',`${target.wrestler.name} was busted open on the ring post.`); addLog(m, `<strong>Wrestling Raffle:</strong> ${target.wrestler.name} is busted open on the post. Damage ${dmg}. Control penalty now ${target.controlPenalty}.`, 'raffle'); return; }
  if(roll<=12){ addLog(m, `<strong>Wrestling Raffle:</strong> furious flurry — next exchange gets extra violence. Roll ${roll}.`, 'raffle'); m.drama++; return; }
  if(roll===13){ const leader=m.a.currentPP>=m.b.currentPP?m.a:m.b, other=leader===m.a?m.b:m.a; const move=leader.wrestler.moves.find(x=>x.pin==='auto') || leader.wrestler.moves[leader.wrestler.moves.length-1]; const dmg=d(6)+move.bonus; other.currentPP-=dmg; leader.finishers++; m.drama+=4; addNotable(m,'Lucky 13 gamble',`${leader.wrestler.name} took the risky Lucky 13 finish opportunity and hit ${move.name}.`); addLog(m, `<strong>Lucky 13!</strong> ${leader.wrestler.name} risks it and hits ${move.name}. Damage ${dmg}.`, 'raffle'); rollPin(m,leader,other,move,'Lucky 13 raffle'); return; }
@@ -1026,6 +1032,14 @@ function raffle(m:Match){
    const beneficiaries=heelTeam?heelTeam.members.map(x=>x.wrestler.id):[heel.wrestler.id];
    const targets=faceTeam?faceTeam.members.map(x=>x.wrestler.id):[face.wrestler.id];
    const actor=matchInterferer(m,beneficiaries,targets,side);
+   if(m.rule==='No DQ'||m.rule==='Bunkhouse Rules'||m.rule==='WarGames'||m.rule==='Steel Cage'){
+    // The raffle can still introduce illegal tactics, but these stipulations cannot end by DQ.
+    const description=actor?`${actor.name} (${actor.reason}) intervened for ${heel.wrestler.name}.`:`${heel.wrestler.name} used normally illegal tactics.`;
+    if(actor)m.interference=actor;
+    addNotable(m,actor?'Outside help':'No DQ chaos',description+` The ${m.rule} match continues.`);
+    addLog(m,`<strong>Wrestling Raffle:</strong> ${escapeHtml(description)} No disqualification under ${escapeHtml(m.rule)} rules; the match continues.`,'raffle');
+    m.drama+=2; return;
+   }
    if(actor){m.interference=actor;addNotable(m,'Outside help',`${actor.name} (${actor.reason}) intervened for ${heel.wrestler.name}; the referee saw it.`);}
    else addNotable(m,'Disqualification',`The referee caught ${heel.wrestler.name} using illegal tactics.`);
    m.result='dq';m.finishMethod='dq';m.winner=faceTeam?faceTeam.name:face.wrestler.name;
@@ -1034,11 +1048,11 @@ function raffle(m:Match){
   return;
  }
  if(roll<=21){ addNotable(m,'Ref bump',`The referee was knocked out of position during the match.`); addLog(m, `<strong>Ref bump!</strong> No finishes for the next sequence. Roll ${roll}.`, 'raffle'); m.drama+=2; return; }
- if(roll>=83) addNotable(m,'Wild swing',`A late Wrestling Raffle roll (${roll}) created a sudden chaotic momentum shift.`); addLog(m, `<strong>Wrestling Raffle:</strong> roll ${roll}. The match momentum shifts in a chaotic exchange.`, 'raffle');
+ if(roll>=83) addNotable(m,'Wild swing',`A Wrestling Raffle roll (${roll}) created a sudden chaotic momentum shift.`); addLog(m, `<strong>Wrestling Raffle:</strong> roll ${roll}. The match momentum shifts in a chaotic exchange.`, 'raffle');
 }
 function oneMove(m:Match){
  if(m.result) return;
- if(m.movesUsed>=m.moveLimit){ m.result='draw'; m.finishMethod='timeDraw'; finalizeMatch(m, 'Time-limit draw.'); return; }
+ if(m.movesUsed>=m.moveLimit){ m.result='draw'; m.finishMethod='timeDraw'; finalizeMatch(m, 'Time-limit draw.'); render(); return; }
  const ar=d(10)+m.a.controlPenalty, br=d(10)+m.b.controlPenalty;
  if(ar===br){ addLog(m, `<strong>Control:</strong> ${m.a.wrestler.name} ${ar} vs ${m.b.wrestler.name} ${br}. Tie — Wrestling Raffle.`, ''); raffle(m); render(); return; }
  const atk = ar>br?m.a:m.b, def=atk===m.a?m.b:m.a;
@@ -1060,6 +1074,7 @@ function oneMove(m:Match){
  render();
 }
 function finalizeMatch(m:Match, resultText:string){
+ if(m.historySaved) return;
  let rating = 1.0;
  const mins=m.movesUsed/3;
  rating += Math.min(1.1, mins/30);
@@ -1080,6 +1095,7 @@ function finalizeMatch(m:Match, resultText:string){
  const notableBlock = renderNotableEvents(m);
  saveMatchHistoryFromMatch(m, `${resultText} Time ${fmtTime(m.movesUsed)} (${m.movesUsed} move boxes).`);
  addLog(m, `<strong>RESULT:</strong> ${resultText} Time ${fmtTime(m.movesUsed)} (${m.movesUsed} move boxes).<br><span class="rating">${stars(m.rating)} ${m.rating.toFixed(2)}★</span>${m.goat?' <span class="goat">GOAT contender!</span>':''}${rankingUpdate?`<br><span class="rankingUpdate">${rankingUpdate}</span>`:''}<br>${notableBlock}`, 'result');
+ completeBookedFullMatch(m);
 }
 function applyTagPreset(teamSelectId:string, wrestlerOneId:string, wrestlerTwoId:string){
  const teamId=(document.getElementById(teamSelectId) as HTMLSelectElement | null)?.value;
@@ -1462,9 +1478,9 @@ function updateCardMatch(id:number, field:string, val:string){
   if(isCardBattleType(m.type)){ m.entrantMode=m.entrantMode||'random'; m.entrantCount=m.entrantCount||20; m.a=undefined; m.b=undefined; m.teamA=[]; m.teamB=[]; }
   else { ensureCardTeams(m); if(isCardTeamType(m.type)){ m.a=undefined; m.b=undefined; } if(isCardTeamType(m.type) && m.type!=='tag'){ m.teamAPreset='manual'; m.teamBPreset='manual'; } }
  }
- if(field==='type'){m.managerA=undefined;m.managerB=undefined;}
+ if(field==='type'){m.managerA=undefined;m.managerB=undefined;if(!supportsFullCardMatch(m))m.mode='quick';}
  if(field==='managerA'||field==='managerB')m[field]=val;
- if(field==='mode') m.mode=val as SimMode;
+ if(field==='mode') m.mode=val==='full'&&supportsFullCardMatch(m)?'full':'quick';
  if(field==='rule') m.rule=val as MatchRule;
  if(field==='a'){ m.a=val; m.teamA=[val]; }
  if(field==='b'){ m.b=val; m.teamB=[val]; }
@@ -1610,7 +1626,55 @@ function matchResultIdsForCurrent(aId?:string,bId?:string){
  const loserId = winnerId===aId ? bId : winnerId===bId ? aId : undefined;
  return {winnerId, loserId};
 }
+function supportsFullCardMatch(m:CardMatch){return m.type==='singles'||m.type==='tag';}
+function bookedFullMatch(){
+ const m=currentMatch;
+ return m&&m.simMode==='full'&&m.showId&&m.showId===eventCard.showId&&m.territory===currentTerritory&&eventCard.matches.some(cm=>cm.id===m.cardMatchId)?m:null;
+}
+function startBookedFullMatch(cm:CardMatch,aIds:string[],bIds:string[]){
+ // Same full engine as New Match, with the confirmed card's roster and ringside selections.
+ const time=30, context=contextFor(cm.ringside||cardAttendance(cm,aIds,bIds),cm);
+ const base={...context,simMode:'full' as const,rule:cm.rule||'Standard',territory:currentTerritory,officialMatch:true,
+  pinMode:'standard' as const,timeLimit:time,moveLimit:moveLimitFromMinutes(time),movesUsed:0,result:null,logs:[],notables:[],controlSwings:0,drama:0,goat:false};
+ if(cm.type==='tag'){
+  const teamA=makeTeam([aIds[0],aIds[1]],[0,0]),teamB=makeTeam([bIds[0],bIds[1]],[0,0]);
+  currentMatch={...base,kind:'tag',a:teamA.members[0],b:teamB.members[0],tag:{teamA,teamB}};
+  addLog(currentMatch,`<strong>Opening bell:</strong> ${teamA.name} vs. ${teamB.name}. Legal starters: ${teamA.members[0].wrestler.name} and ${teamB.members[0].wrestler.name}. Time limit: ${time} minutes. Rules: ${currentMatch.rule}.`,'tag');
+ }else{
+  const a=byId(aIds[0]),b=byId(bIds[0]);
+  currentMatch={...base,kind:'singles',a:sideState(a,0),b:sideState(b,0)};
+  addLog(currentMatch,`<strong>Opening bell:</strong> ${a.name} vs. ${b.name}. Both start at Level 0. Time limit: ${time} minutes. Rules: ${currentMatch.rule}.`);
+ }
+ currentView='cardBuilder';setupType='none';render();
+ requestAnimationFrame(()=>document.getElementById('bookedFullMatch')?.scrollIntoView({block:'start'}));
+}
+function completeBookedFullMatch(m:Match){
+ if(m!==bookedFullMatch()||!m.result)return;
+ const cm=eventCard.matches.find(x=>x.id===m.cardMatchId);
+ if(!cm||cm.result)return;
+ if(m.tag){
+  const winner=m.winner===m.tag.teamA.name?m.tag.teamA:m.winner===m.tag.teamB.name?m.tag.teamB:null;
+  cm.winnerId=winner?.members[0].wrestler.id;
+  cm.loserId=winner?(winner===m.tag.teamA?m.tag.teamB:m.tag.teamA).members[0].wrestler.id:undefined;
+ }else{
+  const winner=m.winner===m.a.wrestler.name?m.a:m.winner===m.b.wrestler.name?m.b:null;
+  cm.winnerId=winner?.wrestler.id;
+  cm.loserId=winner?(winner===m.a?m.b:m.a).wrestler.id:undefined;
+ }
+ cm.result=m.winner||'Draw';cm.rating=m.rating;
+ cm.resultLog=m.logs.map(l=>readableLog(l.html)).join('\n\n');
+ cm.ringside={a:m.managerA||'none',b:m.managerB||'none'};
+ eventCard.history.unshift(`${cm.label}: ${cleanText(m.logs[0]?.html||'')}`);
+ if(eventCard.matches.every(x=>x.result))eventCard.status='complete';
+ saveUniverseState();
+}
+function returnFromBookedFullMatch(){
+ if(!bookedFullMatch()?.result)return;
+ currentMatch=null;render();
+}
 function runCardQuickMatch(id:number){
+ const live=bookedFullMatch();
+ if(live&&!live.result){currentView='cardBuilder';render();return;}
  saveCardFromForm();
  if(!isCardBooked()){ alert('Book the card before running matches.'); return; }
  const next=eventCard.matches.find(m=>!m.result);
@@ -1618,6 +1682,10 @@ function runCardQuickMatch(id:number){
  if(next.id!==id){ alert(`Run ${slotPositionLabel(eventCard.matches.findIndex(m=>m.id===next.id))} next.`); return; }
  const cm=eventCard.matches.find(x=>x.id===id); if(!cm || cm.result || cm.draft) return;
  const error=matchBookingError(cm); if(error){ alert(error); return; }
+ if(cm.mode==='full'&&!supportsFullCardMatch(cm)){
+  if(!confirm('Move-by-move play is available for singles and regular tag matches. Run this special match in Quick Match mode instead?'))return;
+  cm.mode='quick';
+ }
  syncCardMatchParticipants(cm);
  if(cm.type==='singles'){
   ensureCardTeams(cm);
@@ -1629,6 +1697,7 @@ function runCardQuickMatch(id:number){
   if(!resolvedA || !resolvedB || !isActiveRosterWrestler(resolvedA) || !isActiveRosterWrestler(resolvedB) || resolvedA===resolvedB){ alert('Choose two different wrestlers for this singles match.'); return; }
   const a=byId(resolvedA), b=byId(resolvedB);
   cm.ringside=cardAttendance(cm,[a.id],[b.id]);
+  if(cm.mode==='full'){startBookedFullMatch(cm,[a.id],[b.id]);return;}
   currentMatch=buildQuickSinglesMatch(a,b,cm.rule||'Standard',true,contextFor(cm.ringside,cm));
   const ids=matchResultIdsForCurrent(a.id,b.id); cm.winnerId=ids.winnerId; cm.loserId=ids.loserId;
  } else if(isCardTeamType(cm.type)){
@@ -1640,6 +1709,7 @@ function runCardQuickMatch(id:number){
   const all=[...teamA,...teamB];
   if(all.some(id=>!isActiveRosterWrestler(id)) || !validateUniqueCardParticipants(all,size*2)){ alert(`Choose ${size*2} different wrestlers for this ${cardTypeName(cm.type)}.`); return; }
   cm.ringside=cardAttendance(cm,teamA,teamB);
+  if(cm.mode==='full'&&cm.type==='tag'){startBookedFullMatch(cm,teamA,teamB);return;}
   if(cm.type==='tag'){
    currentMatch=buildQuickTagMatch([teamA[0],teamA[1],teamB[0],teamB[1]] as [string,string,string,string], cm.rule||'Standard', true,contextFor(cm.ringside,cm));
    const winnerName=currentMatch.winner || '';
@@ -1784,7 +1854,8 @@ function render(){
  const teamOpts='<option value="manual">Manual / ad hoc team</option>'+eligibleTagTeams().map(tm=>`<option value="${tm.id}">${tm.name}${tm.rating?` (${tm.rating})`:''}</option>`).join('');
  const managerOpts=managerOptions([]);
  const t=territories.find(x=>x.id===currentTerritory)!;
- const nav = currentView==='dashboard' ? '' : `<nav class="heroNavBar deskNav" aria-label="Territory tools">${deskTools.map(({view,label})=>`<button type="button" class="tab ${currentView===view?'active':''}" data-view="${view}" ${currentView===view?'aria-current="page"':''}>${deskIcon(view)}<span>${label}</span></button>`).join('')}</nav>`;
+ const cardPlayback=currentView==='cardBuilder'&&!!bookedFullMatch();
+ const nav = currentView==='dashboard'||cardPlayback ? '' : `<nav class="heroNavBar deskNav" aria-label="Territory tools">${deskTools.map(({view,label})=>`<button type="button" class="tab ${currentView===view?'active':''}" data-view="${view}" ${currentView===view?'aria-current="page"':''}>${deskIcon(view)}<span>${label}</span></button>`).join('')}</nav>`;
 
  let body = '';
  if(currentView==='newMatch') body = renderNewMatchScreen(opts, teamOpts, managerOpts);
@@ -1797,7 +1868,7 @@ function render(){
  else body = renderDashboard();
  document.querySelector<HTMLDivElement>('#app')!.innerHTML = `
  <div class="app theme-${currentTerritory} ${currentView==='dashboard'?'deskShell':''}">
-  <section class="hero deskHeader"><div class="deskHeaderTop"><div><div class="brandline">Squared Circle Helper <span class="buildMarker">${BUILD_LABEL}</span></div><div class="title">${t.name}</div></div><button type="button" class="tab universeReturn" id="backHome">${deskIcon('universe')}<span>Universe Menu</span></button></div>${nav}</section>
+  <section class="hero deskHeader"><div class="deskHeaderTop"><div><div class="brandline">Squared Circle Helper <span class="buildMarker">${BUILD_LABEL}</span></div><div class="title">${t.name}</div></div>${cardPlayback?'':`<button type="button" class="tab universeReturn" id="backHome">${deskIcon('universe')}<span>Universe Menu</span></button>`}</div>${nav}</section>
   <main class="contentPane">${body}</main>
  </div>`;
  if(keepAdvisorOpen){const panel=document.querySelector<HTMLDetailsElement>('.bookingAdvisorCollapsed');if(panel)panel.open=true;}
@@ -1816,6 +1887,7 @@ function render(){
  document.querySelectorAll('.nextMoveBtn').forEach(b=>b.addEventListener('click',()=>currentMatch&&oneMove(currentMatch)));
  document.querySelectorAll('.autoRunBtn').forEach(b=>b.addEventListener('click',runAuto));
  document.querySelectorAll('.saveResultBtn').forEach(b=>b.addEventListener('click',logCurrentToCard));
+ document.getElementById('returnFromBookedFullMatch')?.addEventListener('click',returnFromBookedFullMatch);
  document.getElementById('resetRankings')?.addEventListener('click',resetStoredPoints);
  document.getElementById('cardEventType')?.addEventListener('change',()=>{ saveCardFromForm(); render(); });
  ['cardName','cardDate','cardVenue'].forEach(id=>document.getElementById(id)?.addEventListener('change',()=>saveCardFromForm()));
@@ -2213,7 +2285,7 @@ function matchRoleLabel(m:CardMatch, index:number){
 }
 
 function renderCommonMatchEditor(m:CardMatch, typeOpts:string){
- return `<div class="bookingEditorGrid"><div><label>Match Label</label><div class="labelAutoRow"><input data-cardfield="label" data-id="${m.id}" value="${escapeHtml(m.label)}"><button type="button" class="secondary smallBtn" data-autolabel="${m.id}">Auto</button></div></div><div><label>Match Type</label><select data-cardfield="type" data-id="${m.id}">${typeOpts}</select></div><div><label>Play Mode</label><select data-cardfield="mode" data-id="${m.id}"><option value="quick" ${(m.mode||'quick')==='quick'?'selected':''}>Quick Match</option><option value="full" ${m.mode==='full'?'selected':''}>Full Match</option></select></div><div><label>Rules</label><select data-cardfield="rule" data-id="${m.id}">${ruleOptions(m.rule||'Standard')}</select></div></div>`;
+ return `<div class="bookingEditorGrid"><div><label>Match Label</label><div class="labelAutoRow"><input data-cardfield="label" data-id="${m.id}" value="${escapeHtml(m.label)}"><button type="button" class="secondary smallBtn" data-autolabel="${m.id}">Auto</button></div></div><div><label>Match Type</label><select data-cardfield="type" data-id="${m.id}">${typeOpts}</select></div><div><label>Play Mode</label><select data-cardfield="mode" data-id="${m.id}"><option value="quick" ${(m.mode||'quick')==='quick'?'selected':''}>Quick Match</option><option value="full" ${m.mode==='full'?'selected':''} ${supportsFullCardMatch(m)?'':'disabled'}>Full Match${supportsFullCardMatch(m)?'':' (singles / tag only)'}</option></select></div><div><label>Rules</label><select data-cardfield="rule" data-id="${m.id}">${ruleOptions(m.rule||'Standard')}</select></div></div>`;
 }
 
 function renderBattleEditor(m:CardMatch, typeOpts:string){
@@ -2259,7 +2331,7 @@ function renderCurrentCardSummary(){
   const label=displayMatchLabel(m,i);
   const role=i===0?'Opening Match':i===matches.length-1?'Main Event':i===matches.length-2 && matches.length>3?'Semi-Main Event':`Match ${i+1}`;
   const status=m.result?'Completed':isCardBooked()?(m===next?'Up next':'Booked'):'Confirmed';
-  const detail=m.result?`${m.result==='Draw'?'Draw':`Winner: ${m.result}`}${typeof m.rating==='number'?` · ${m.rating.toFixed(2)}★`:''}`:`${cardTypeName(m.type)} · ${m.rule||'Standard'}`;
+  const detail=m.result?`${m.result==='Draw'?'Draw':`Winner: ${m.result}`}${typeof m.rating==='number'?` · ${m.rating.toFixed(2)}★`:''}`:`${cardTypeName(m.type)} · ${m.rule||'Standard'} · ${m.mode==='full'&&supportsFullCardMatch(m)?'Full Match':'Quick Match'}`;
   const indicator=m.result||isCardBattleType(m.type)?{className:'',markup:''}:rivalryIndicator(m.type==='singles'?[m.a||'']:(m.teamA||[]),m.type==='singles'?[m.b||'']:(m.teamB||[]),stories);
   return `<button class="secondary cardSummaryRow ${indicator.className}" data-scrollmatch="${m.id}"><span class="cardSummaryRole">${role}</span><span class="cardSummaryName"><b>${escapeHtml(label)}</b><small>${escapeHtml(detail)}</small>${indicator.markup}</span><span class="matchState ${m.result?'done':m===next && isCardBooked()?'pending':''}">${status}</span></button>`;
  }).join('');
@@ -2267,6 +2339,12 @@ function renderCurrentCardSummary(){
 }
 
 function renderCardBuilder(opts:string){
+ const live=bookedFullMatch();
+ if(live){
+  const cm=eventCard.matches.find(x=>x.id===live.cardMatchId)!;
+  const controls=live.result?`<button id="returnFromBookedFullMatch">Return to show card →</button><span class="tiny">Result saved to this show.</span>`:`<button class="nextMoveBtn">Next Move</button><button class="secondary autoRunBtn">Auto-Sim Match</button><span class="tiny">Finish this match before closing the app. The result is saved automatically.</span>`;
+  return `<div class="bookingSheetPage" id="bookedFullMatch"><div class="bookingHero"><div><span class="eyebrow">${escapeHtml(eventCard.name)} · Full Match</span><h2>${escapeHtml(cm.label)}</h2></div><div class="bookingHeroCount"><strong>${live.result?'Final':'Live'}</strong><span>${escapeHtml(live.rule||'Standard')}</span></div></div><div class="bookingToolbar">${controls}</div>${renderMatch()}</div>`;
+ }
  const eventTypes:EventType[] = ['House Show','TV Show','Premium TV','Small PPV','Major PPV','Biggest PPV'];
  const eventOpts = eventTypes.map(e=>`<option value="${e}" ${eventCard.eventType===e?'selected':''}>${e}</option>`).join('');
  const typeOpts=(m:CardMatch)=>`<option value="singles" ${m.type==='singles'?'selected':''}>Singles</option><option value="tag" ${m.type==='tag'?'selected':''}>Tag Team</option><option value="sixManTag" ${m.type==='sixManTag'?'selected':''}>6-Man Tag</option><option value="eightManTag" ${m.type==='eightManTag'?'selected':''}>8-Man Tag</option><option value="survivorSeries4" ${m.type==='survivorSeries4'||m.type==='survivorSeries'?'selected':''}>Survivor Series 4 vs 4</option>
@@ -2281,7 +2359,7 @@ function renderCardBuilder(opts:string){
  }
  const booked=isCardBooked();
  const firstRunnable=eventCard.matches.find(m=>!m.result);
- const runNext=booked ? (firstRunnable ? `<button class="secondary" data-cardquick="${firstRunnable.id}">Run Next Match</button>` : '<button class="secondary" disabled>Show Complete</button>') : '<button class="secondary" disabled title="Book the card before running matches">Run Next Match</button>';
+ const runNext=booked ? (firstRunnable ? `<button class="secondary" data-cardquick="${firstRunnable.id}">${firstRunnable.mode==='full'&&supportsFullCardMatch(firstRunnable)?'Play Next Match':'Run Next Match'}</button>` : '<button class="secondary" disabled>Show Complete</button>') : '<button class="secondary" disabled title="Book the card before running matches">Run Next Match</button>';
  const buildButtons=booked ? `<button id="unlockCard" class="secondary" ${eventCard.matches.some(m=>m.result)?'disabled':''}>Unlock/Edit Card</button>${runNext}<button id="saveCard" class="secondary">Save Card</button>` : `<button id="createCard" class="secondary">Create / Reset Card</button><button id="addCardMatch">Add Match</button><button id="bookCard" class="secondary">Book Card</button>${runNext}<button id="saveCard" class="secondary">Save Card</button>`;
  const setupOpen=booked?'':' open';
  return `<div class="card bookingSheetPage">${hero}<details class="showSetupPanel"${setupOpen}><summary>Show Setup</summary><div class="formrow"><div><label>Show Name</label><input id="cardName" value="${escapeHtml(eventCard.name)}" ${booked?'disabled':''}></div><div><label>Event Type</label><select id="cardEventType" ${booked?'disabled':''}>${eventOpts}</select></div></div><div class="formrow"><div><label>Date</label><input id="cardDate" type="date" value="${escapeHtml(eventCard.date)}" ${booked?'disabled':''}></div><div><label>Venue</label><select id="cardVenue" ${booked?'disabled':''}>${venueOptions()}</select></div></div><div class="formrow"><div><label>Current Universe</label><div class="staticField">${universeName}</div></div><div><label>Status</label><div class="staticField">${statusLabel}</div></div></div><div class="tiny conditionalHelp">Confirm each matchup, then Book Card to lock the lineup and run the show in order.</div></details><div class="cardBuilderActions bookingToolbar">${buildButtons}</div>${renderCurrentCardSummary()}<section class="bookingSheetList">${eventCard.matches.map((m,i)=>renderCardMatchSlot(m,typeOpts(m),i)).join('')}</section>${renderBookingAdvisor()}<h3>Saved Results</h3>${renderSavedResults()}</div>`;
